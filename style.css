@@ -114,6 +114,19 @@ main { max-width:960px; margin:0 auto; padding:2rem 1rem 5rem; }
 }
 .location-bar select:focus { box-shadow:var(--pop); }
 
+/* ───────── 搜尋與分享 ───────── */
+.search-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:1rem; }
+.search-row .location-bar { margin-bottom:0; }
+.search-row input { flex:1 1 220px; border-radius:999px; padding:7px 16px; -webkit-appearance:none; appearance:none; }
+.result-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:.9rem; min-height:32px; }
+.result-row .result-count { margin-bottom:0; }
+.share-btn {
+  padding:4px 14px; border-radius:999px; border:1.5px solid var(--ink); background:var(--blue-soft);
+  color:var(--ink); font-size:13px; font-family:var(--font); cursor:pointer; box-shadow:2px 2px 0 var(--ink);
+}
+.share-btn:hover { background:var(--blue); }
+.share-btn:active { transform:translate(1px,1px); box-shadow:1px 1px 0 var(--ink); }
+
 /* ───────── 篩選標籤（貼紙） ───────── */
 .filter-label { font-size:13px; color:var(--muted); margin-bottom:8px; letter-spacing:.05em; }
 .filter-label::before { content:'✿ '; color:var(--orange); }
@@ -220,6 +233,11 @@ main { max-width:960px; margin:0 auto; padding:2rem 1rem 5rem; }
 .page-btn:disabled { opacity:.35; cursor:not-allowed; box-shadow:none; }
 .page-info { font-size:13px; color:var(--muted); }
 
+/* ───────── 載入骨架 ───────── */
+.skeleton { height:190px; border-color:var(--line-soft); box-shadow:5px 5px 0 var(--line-soft); animation:skeleton-pulse 1.4s ease-in-out infinite; }
+@keyframes skeleton-pulse { 50%{opacity:.45} }
+.retry-btn { margin-top:1rem; }
+
 /* ───────── Empty ───────── */
 .empty {
   grid-column:1/-1; text-align:center; padding:3rem 1rem; color:var(--muted); font-size:15px;
@@ -279,13 +297,13 @@ main { max-width:960px; margin:0 auto; padding:2rem 1rem 5rem; }
   padding:1.25rem; margin-bottom:1.75rem; box-shadow:var(--pop-lg);
 }
 label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; margin-top:12px; }
-input[type=text], select, textarea {
+input[type=text], input[type=search], select, textarea {
   width:100%; padding:9px 12px; border:var(--stroke); border-radius:12px;
   font-size:14px; background:#fff; color:var(--ink); outline:none; font-family:inherit;
   transition:box-shadow .15s;
 }
 textarea { resize:vertical; min-height:90px; }
-input[type=text]:focus, select:focus, textarea:focus { box-shadow:var(--pop); background:var(--yellow-soft); }
+input[type=text]:focus, input[type=search]:focus, select:focus, textarea:focus { box-shadow:var(--pop); background:var(--yellow-soft); }
 .addr-row { display:flex; gap:8px; }
 .addr-row select { flex:1; }
 .tag-grid { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }

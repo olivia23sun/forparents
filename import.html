@@ -24,6 +24,7 @@
     .log { font-size:12px; color:var(--muted); line-height:1.8; max-height:200px; overflow-y:auto; }
     .log .ok { color:#1D6F64; }
     .log .upd { color:#1A5F8A; }
+    .warn { color:var(--red); }
     .log .err { color:var(--red); }
     .hint { font-size:13px; color:var(--muted); line-height:1.8; }
     code { background:var(--yellow-soft); border:1px solid var(--line-soft); padding:1px 6px; border-radius:6px; font-size:11px; color:var(--ink); }
@@ -49,11 +50,11 @@
     <h2>CSV 格式說明</h2>
     Excel 存成 CSV（UTF-8），欄位標題如下：<br><br>
     <code>name</code> <code>city</code> <code>district</code> <code>image</code> <code>mapsUrl</code> <code>tags</code><br><br>
-    · <strong>city</strong>：縣市名，例如 <code>台南市</code>、<code>高雄市</code><br>
+    · <strong>city</strong>：縣市名，例如 <code>臺南市</code>、<code>高雄市</code>（寫「台」也可以）<br>
     · <strong>district</strong>：區名，例如 <code>東區</code>（可留空）<br>
     · <strong>tags</strong>：多個標籤用逗號分隔，例如 <code>兒童座椅,環境安靜</code><br>
     · image / mapsUrl 可留空<br>
-    · <strong>同名地點會自動更新既有資料，不會產生重複</strong>
+    · <strong>同名地點會自動更新既有資料，不會產生重複</strong>；留空的欄位會保留原本內容
   </div>
 
   <div class="card" id="main-card">
@@ -74,33 +75,19 @@
 </main>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged }
-  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, addDoc, getDocs, query, where, updateDoc, deleteDoc, doc }
-  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-
-const firebaseConfig = {
-  apiKey: "AIzaSyDgTkS5Dl5rVUFrBEOfzHI8TbTIBpD5Qpk",
-  authDomain: "tainan-parent-guide.firebaseapp.com",
-  projectId: "tainan-parent-guide",
-  storageBucket: "tainan-parent-guide.firebasestorage.app",
-  messagingSenderId: "275390459577",
-  appId: "1:275390459577:web:f9479978551f246a373568"
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
+import { auth, db, ADMIN_UID, COLS, login, onAuthStateChanged,
+  collection, addDoc, getDocs, query, where, updateDoc, deleteDoc, doc, serverTimestamp } from './firebase.js';
+import { escapeHtml, csvToPlaces, mergeImportRow } from './utils.js';
 
 let currentType = 'restaurant';
 let parsedRows = [];
 
 window.loginGoogle = async () => {
-  await signInWithPopup(auth, new GoogleAuthProvider());
+  try { await login(); } catch (e) { alert('登入失敗：' + e.message); }
 };
 
 onAuthStateChanged(auth, user => {
+  if (user && user.uid !== ADMIN_UID) { window.location.replace('index.html'); return; }
   if (user) { buildUI(); document.getElementById('dup-card').style.display = ''; }
   else {
     document.getElementById('dup-card').style.display = 'none';
@@ -113,10 +100,6 @@ onAuthStateChanged(auth, user => {
       </div>`;
   }
 });
-
-function colName(type) {
-  return type === 'restaurant' ? 'restaurants' : type === 'park' ? 'parks' : 'attractions';
-}
 
 function buildUI() {
   document.getElementById('main-card').innerHTML = `
@@ -175,55 +158,43 @@ function handleFile(file) {
   const reader = new FileReader();
   reader.onload = e => {
     const text = e.target.result;
-    parsedRows = parseCSV(text);
+    try {
+      parsedRows = csvToPlaces(text);
+      if (!parsedRows.length) throw new Error('檔案裡沒有可匯入的資料');
+    } catch (err) {
+      parsedRows = [];
+      logDiv.innerHTML = `<div class="err">❌ ${escapeHtml(err.message)}</div>`;
+    }
     showPreview(parsedRows);
   };
   reader.readAsText(file, 'UTF-8');
-}
-
-function parseCSV(text) {
-  // 統一處理 CRLF/LF 換行，避免最後一欄殘留 \r
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim().split('\n').map(l => l.trim()).filter(Boolean);
-  const header = lines[0].toLowerCase().split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-  const idx = k => header.indexOf(k);
-
-  return lines.slice(1).map(line => {
-    const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-    const get = k => cols[idx(k)] || '';
-    const city = get('city');
-    const district = get('district');
-    const address = [city, district].filter(Boolean).join('');
-    return {
-      name: get('name'),
-      address,
-      image: get('image') || '',
-      mapsUrl: get('mapsurl') || '',
-      tags: get('tags') ? get('tags').split('，').join(',').split(',').map(t => t.trim()).filter(Boolean) : []
-    };
-  }).filter(r => r.name);
 }
 
 function showPreview(rows) {
   const preview = document.getElementById('preview');
   const count = document.getElementById('preview-count');
   const table = document.getElementById('preview-table');
+  document.getElementById('import-btn').disabled = !rows.length;
   if (!rows.length) { preview.style.display = 'none'; return; }
 
-  count.textContent = `共讀取到 ${rows.length} 筆資料（預覽前 5 筆）`;
+  const warned = rows.filter(r => r.warning);
+  count.innerHTML = `共讀取到 ${rows.length} 筆資料（預覽前 5 筆）` + (warned.length ? `
+    <div class="warn">⚠️ ${warned.length} 筆地址有問題，匯入後會篩選不到，建議先修正 CSV：
+      ${warned.map(r => `<div>${escapeHtml(r.data.name)}：${r.warning}（${escapeHtml(r.data.address)}）</div>`).join('')}
+    </div>` : '');
   const show = rows.slice(0, 5);
   table.innerHTML = `
     <tr><th>名稱</th><th>地址</th><th>標籤</th><th>圖片</th><th>地圖</th></tr>
-    ${show.map(r => `
+    ${show.map(({ data: r }) => `
       <tr>
-        <td>${r.name}</td>
-        <td>${r.address}</td>
-        <td>${r.tags.join(', ') || '-'}</td>
+        <td>${escapeHtml(r.name)}</td>
+        <td>${escapeHtml(r.address)}</td>
+        <td>${escapeHtml(r.tags.join(', ')) || '-'}</td>
         <td>${r.image ? '✅' : '-'}</td>
         <td>${r.mapsUrl ? '✅' : '-'}</td>
       </tr>`).join('')}
   `;
   preview.style.display = '';
-  document.getElementById('import-btn').disabled = false;
 }
 
 // 依 name 找同一分類下既有的文件（可能有多筆）
@@ -241,25 +212,27 @@ window.doImport = async () => {
   btn.textContent = '匯入中...';
   log.innerHTML = '';
 
-  const colRef = collection(db, colName(currentType));
+  const type = currentType; // 匯入途中切換分類也不受影響
+  const colRef = collection(db, COLS[type]);
   let added = 0, updated = 0, fail = 0;
 
-  for (const row of parsedRows) {
+  for (const { data: row } of parsedRows) {
     try {
       const existing = await findExisting(colRef, row.name);
       if (existing.length > 0) {
         // 已存在：更新第一筆，其餘視為重複但不動（可用下方掃描工具清除）
-        await updateDoc(doc(db, colName(currentType), existing[0].id), row);
+        await updateDoc(doc(db, COLS[type], existing[0].id),
+          { ...mergeImportRow(row, existing[0].data()), updatedAt: serverTimestamp() });
         updated++;
-        log.innerHTML += `<div class="upd">🔄 已更新：${row.name}</div>`;
+        log.innerHTML += `<div class="upd">🔄 已更新：${escapeHtml(row.name)}</div>`;
       } else {
-        await addDoc(colRef, row);
+        await addDoc(colRef, { ...row, createdAt: serverTimestamp() });
         added++;
-        log.innerHTML += `<div class="ok">✅ 新增：${row.name}</div>`;
+        log.innerHTML += `<div class="ok">✅ 新增：${escapeHtml(row.name)}</div>`;
       }
     } catch (e) {
       fail++;
-      log.innerHTML += `<div class="err">❌ ${row.name}：${e.message}</div>`;
+      log.innerHTML += `<div class="err">❌ ${escapeHtml(row.name)}：${escapeHtml(e.message)}</div>`;
     }
     log.scrollTop = log.scrollHeight;
   }
@@ -271,19 +244,26 @@ window.doImport = async () => {
 window.scanDuplicates = async () => {
   const resultsDiv = document.getElementById('dup-results');
   resultsDiv.innerHTML = '掃描中...';
+  try {
+    resultsDiv.innerHTML = await findDuplicates();
+  } catch (e) {
+    resultsDiv.innerHTML = `<div class="hint warn">掃描失敗：${escapeHtml(e.message)}</div>`;
+  }
+};
 
+async function findDuplicates() {
   let groupsHtml = '';
   let foundAny = false;
 
   for (const type of ['restaurant', 'park', 'attraction']) {
-    const cName = colName(type);
+    const cName = COLS[type];
     const snap = await getDocs(collection(db, cName));
-    const byName = {};
+    const byName = Object.create(null);
     snap.forEach(d => {
       const data = d.data();
       const key = data.name || '(未命名)';
       if (!byName[key]) byName[key] = [];
-      byName[key].push({ id: d.id, ...data });
+      byName[key].push({ ...data, id: d.id });
     });
 
     for (const [name, docs] of Object.entries(byName)) {
@@ -291,18 +271,18 @@ window.scanDuplicates = async () => {
       foundAny = true;
       groupsHtml += `
         <div class="dup-group">
-          <h3>${name}（${docs.length} 筆，分類：${cName}）</h3>
+          <h3>${escapeHtml(name)}（${docs.length} 筆，分類：${cName}）</h3>
           ${docs.map(d => `
             <div class="dup-row">
-              <span class="dup-url" title="${d.mapsUrl || ''}">${d.mapsUrl || '（無地圖連結）'}</span>
-              <button class="dup-del" onclick="deleteDup('${cName}','${d.id}', this)">刪除</button>
+              <span class="dup-url" title="${escapeHtml(d.mapsUrl)}">${escapeHtml(d.mapsUrl || '（無地圖連結）')}</span>
+              <button class="dup-del" data-id="${escapeHtml(d.id)}" onclick="deleteDup('${cName}', this.dataset.id, this)">刪除</button>
             </div>`).join('')}
         </div>`;
     }
   }
 
-  resultsDiv.innerHTML = foundAny ? groupsHtml : '<div class="hint">目前沒有發現重複的名稱 🎉</div>';
-};
+  return foundAny ? groupsHtml : '<div class="hint">目前沒有發現重複的名稱 🎉</div>';
+}
 
 window.deleteDup = async (cName, docId, btnEl) => {
   if (!confirm('確定要刪除這一筆嗎？此動作無法復原。')) return;

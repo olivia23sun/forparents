@@ -4,6 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>親子好去處</title>
+  <meta name="description" content="找適合帶孩子的親子餐廳、公園與景點，可依縣市、區域與標籤快速篩選。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta property="og:site_name" content="親子好去處" />
+  <meta property="og:title" content="親子好去處｜親子餐廳・公園・景點" />
+  <meta property="og:description" content="找適合帶孩子的親子餐廳、公園與景點，可依縣市、區域與標籤快速篩選。" />
+  <meta property="og:image" content="https://forparents-nine.vercel.app/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="親子好去處：親子餐廳、公園、親子景點" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="stylesheet" href="style.css" />
   <style>
     .aedit-overlay {
@@ -39,16 +50,27 @@
     <button class="tab" data-tab="favorites" id="fav-tab" style="display:none">❤️ 我的收藏</button>
   </div>
 
-  <div class="location-bar" id="location-bar">
-    <select id="city-select"><option value="">所有縣市</option></select>
-    <select id="district-select" style="display:none"><option value="">所有區</option></select>
+  <div class="search-row">
+    <input type="search" id="search-input" placeholder="🔍 搜尋名稱、地區或標籤" aria-label="搜尋地點" autocomplete="off" />
+    <div class="location-bar" id="location-bar">
+      <select id="city-select" aria-label="縣市"><option value="">所有縣市</option></select>
+      <select id="district-select" aria-label="區" style="display:none"><option value="">所有區</option></select>
+    </div>
   </div>
 
   <div class="filter-label" id="filter-label">篩選條件（可多選）</div>
   <div class="tag-list" id="tag-list"></div>
   <hr class="divider" />
-  <div class="result-count" id="result-count"></div>
-  <div class="grid" id="cards"></div>
+  <div class="result-row">
+    <div class="result-count" id="result-count" role="status">載入中...</div>
+    <button class="share-btn" id="share-btn" style="display:none">🔗 分享</button>
+  </div>
+  <div class="grid" id="cards">
+    <div class="card skeleton" aria-hidden="true"></div>
+    <div class="card skeleton" aria-hidden="true"></div>
+    <div class="card skeleton" aria-hidden="true"></div>
+    <div class="card skeleton" aria-hidden="true"></div>
+  </div>
   <div class="pagination" id="pagination"></div>
 </main>
 
@@ -107,31 +129,31 @@
 <button class="feedback-fab" onclick="openFeedback()">💬 意見回饋</button>
 <div class="toast" id="toast"></div>
 
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
-  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc, serverTimestamp }
-  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+<script>
+// 獨立於主程式，連主程式都載入失敗時也能顯示
+function showLoadError() {
+  document.getElementById('result-count').textContent = '';
+  document.getElementById('pagination').innerHTML = '';
+  document.getElementById('cards').innerHTML = `<div class="empty" role="alert">
+    <div class="empty-icon">🌧</div>
+    <div>資料載入失敗，請檢查網路連線後再試一次</div>
+    <button class="page-btn retry-btn" onclick="window.retryLoad ? retryLoad() : location.reload()">重新載入</button>
+  </div>`;
+}
+</script>
+<script type="module" onerror="showLoadError()">
+import { auth, db, ADMIN_UID, COLS, TAG_COLS, login, signOut, onAuthStateChanged,
+  collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc, serverTimestamp } from './firebase.js';
 import { CITIES } from './location-data.js';
+import { escapeHtml, safeUrl, parseAddress, buildAddress, matchesSearch } from './utils.js';
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDgTkS5Dl5rVUFrBEOfzHI8TbTIBpD5Qpk",
-  authDomain: "tainan-parent-guide.firebaseapp.com",
-  projectId: "tainan-parent-guide",
-  storageBucket: "tainan-parent-guide.firebasestorage.app",
-  messagingSenderId: "275390459577",
-  appId: "1:275390459577:web:f9479978551f246a373568",
-  measurementId: "G-QJKX09DMRM"
-};
+const TABS = ['all', 'restaurant', 'park', 'attraction', 'favorites'];
+const SKELETON = document.getElementById('cards').innerHTML;
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-
-let currentTab = sessionStorage.getItem('tpg_tab') || 'all';
-let currentPage = parseInt(sessionStorage.getItem('tpg_page')) || 1;
-let isFirstRender = true;
+let currentTab = 'all';
+let currentPage = 1;
+let searchText = '';
+let dataState = 'loading'; // 'loading' | 'ready' | 'error'
 
 let activeFilters = { all:new Set(), restaurant:new Set(), park:new Set(), attraction:new Set() };
 let selectedCity = '', selectedDistrict = '';
@@ -140,11 +162,8 @@ let allTags = { all:[], restaurant:[], park:[], attraction:[] };
 let currentUser = null;
 let isAdmin = false;
 let userFavorites = new Set();
-const ADMIN_UID = 'HAvOodPyFRQKo2Ip6ErhTkBe98G2';
 
 // ── 卡片編輯彈窗（僅管理員）狀態 ──
-const COLS = { restaurant:'restaurants', park:'parks', attraction:'attractions' };
-const TAG_COLS = { restaurant:'tags_restaurant', park:'tags_park', attraction:'tags_attraction' };
 let aEditId = null;
 let aEditType = null;
 let aEditSelectedTags = new Set();
@@ -154,18 +173,20 @@ const citySelect = document.getElementById('city-select');
 const districtSelect = document.getElementById('district-select');
 Object.keys(CITIES).forEach(c => citySelect.innerHTML += `<option>${c}</option>`);
 
-citySelect.addEventListener('change', () => {
-  selectedCity = citySelect.value;
-  selectedDistrict = '';
+function setLocation(city, district = '') {
+  selectedCity = citySelect.value = city;
   districtSelect.innerHTML = '<option value="">所有區</option>';
-  if (selectedCity && CITIES[selectedCity]) {
+  selectedDistrict = district;
+  if (selectedCity) {
     CITIES[selectedCity].forEach(d => districtSelect.innerHTML += `<option>${d}</option>`);
     districtSelect.style.display = '';
+    districtSelect.value = district;
   } else {
     districtSelect.style.display = 'none';
   }
-  render();
-});
+}
+
+citySelect.addEventListener('change', () => { setLocation(citySelect.value); render(); });
 districtSelect.addEventListener('change', () => { selectedDistrict = districtSelect.value; render(); });
 
 function cityOptions() {
@@ -176,9 +197,73 @@ function districtOptions(city) {
   return '<option value="">選擇區</option>' + CITIES[city].map(d => `<option>${d}</option>`).join('');
 }
 
+// ── 搜尋 ──
+const searchInput = document.getElementById('search-input');
+let searchTimer;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searchText = searchInput.value.trim(); render(); }, 200);
+});
+
+// ── 網址狀態（可分享、重新整理後還原） ──
+function buildQuery() {
+  const params = new URLSearchParams();
+  if (currentTab !== 'all') params.set('tab', currentTab);
+  if (searchText) params.set('q', searchText);
+  if (currentTab !== 'favorites') {
+    if (selectedCity) params.set('city', selectedCity);
+    if (selectedDistrict) params.set('district', selectedDistrict);
+    activeFilters[currentTab].forEach(t => params.append('tag', t));
+  }
+  const query = params.toString();
+  return query ? '?' + query : '';
+}
+
+function restoreState() {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = ['tab', 'q', 'city', 'district', 'tag'].some(k => params.has(k));
+  const tab = fromUrl ? params.get('tab') : sessionStorage.getItem('tpg_tab');
+  currentTab = TABS.includes(tab) ? tab : 'all';
+  searchText = searchInput.value = (params.get('q') || '').trim();
+  const { city, district } = parseAddress((params.get('city') || '') + (params.get('district') || ''));
+  setLocation(city, district);
+  // 標籤是否存在要等資料載入後才能確認（見 loadData）
+  if (currentTab !== 'favorites') activeFilters[currentTab] = new Set(params.getAll('tag'));
+  // 只有篩選條件相同時才還原頁碼
+  if (sessionStorage.getItem('tpg_page_query') === buildQuery()) {
+    currentPage = parseInt(sessionStorage.getItem('tpg_page')) || 1;
+  }
+}
+
+function saveState() {
+  const query = buildQuery();
+  sessionStorage.setItem('tpg_tab', currentTab);
+  sessionStorage.setItem('tpg_page', currentPage);
+  sessionStorage.setItem('tpg_page_query', query);
+  if (location.search !== query) history.replaceState(null, '', location.pathname + query);
+}
+
+document.getElementById('share-btn').addEventListener('click', async () => {
+  const url = location.origin + location.pathname + buildQuery();
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title: document.title, url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('已複製連結 🔗');
+  } catch {
+    prompt('請複製這個連結：', url);
+  }
+});
+
 // ── Auth ──
-window.loginGoogle = async () => { await signInWithPopup(auth, new GoogleAuthProvider()); };
-window.doLogout = async () => { await signOut(auth); userFavorites.clear(); render(); };
+window.loginGoogle = async () => {
+  try { await login(); } catch (e) { showToast('登入失敗，請稍後再試'); }
+};
+window.doLogout = async () => {
+  try { await signOut(auth); } catch (e) { showToast('登出失敗，請稍後再試'); }
+};
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
@@ -187,12 +272,12 @@ onAuthStateChanged(auth, async user => {
   if (user) {
     isAdmin = (user.uid === ADMIN_UID);
     area.innerHTML = `<div class="user-info">
-      <img class="avatar" src="${user.photoURL}" />
-      <span class="user-name">${user.displayName}</span>
+      ${safeUrl(user.photoURL) ? `<img class="avatar" src="${escapeHtml(safeUrl(user.photoURL))}" alt="" />` : ''}
+      <span class="user-name">${escapeHtml(user.displayName || '使用者')}</span>
       <button class="auth-btn logout" onclick="doLogout()">登出</button>
     </div>`;
     favTab.style.display = '';
-    await loadFavorites();
+    try { await loadFavorites(); } catch (e) { showToast('收藏載入失敗，請重新整理'); }
   } else {
     area.innerHTML = `<button class="auth-btn" onclick="loginGoogle()">
       <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="16" /> Google 登入
@@ -206,7 +291,12 @@ onAuthStateChanged(auth, async user => {
 });
 
 // ── Data ──
-async function loadData() {
+function toItem(type, d) {
+  const data = d.data();
+  return { ...data, id: d.id, type, ...parseAddress(data.address) };
+}
+
+async function fetchData() {
   const [rSnap, pSnap, aSnap, rtSnap, ptSnap, atSnap] = await Promise.all([
     getDocs(collection(db, 'restaurants')),
     getDocs(collection(db, 'parks')),
@@ -215,17 +305,34 @@ async function loadData() {
     getDocs(collection(db, 'tags_park')),
     getDocs(collection(db, 'tags_attraction')),
   ]);
-  allData.restaurant = rSnap.docs.map(d => ({ id:d.id, type:'restaurant', ...d.data() }));
-  allData.park       = pSnap.docs.map(d => ({ id:d.id, type:'park',       ...d.data() }));
-  allData.attraction = aSnap.docs.map(d => ({ id:d.id, type:'attraction', ...d.data() }));
+  allData.restaurant = rSnap.docs.map(d => toItem('restaurant', d));
+  allData.park       = pSnap.docs.map(d => toItem('park', d));
+  allData.attraction = aSnap.docs.map(d => toItem('attraction', d));
   allTags.restaurant = rtSnap.docs.map(d => d.data().name).sort();
   allTags.park       = ptSnap.docs.map(d => d.data().name).sort();
   allTags.attraction = atSnap.docs.map(d => d.data().name).sort();
   
   allTags.all = [...new Set([...allTags.restaurant, ...allTags.park, ...allTags.attraction])].sort();
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === currentTab));
-  renderTags(); render();
+  // 移除已不存在的標籤（例如舊的分享連結）
+  Object.entries(activeFilters).forEach(([tab, tags]) =>
+    tags.forEach(t => { if (!allTags[tab].includes(t)) tags.delete(t); }));
 }
+
+async function loadData() {
+  dataState = 'loading';
+  document.getElementById('result-count').textContent = '載入中...';
+  document.getElementById('cards').innerHTML = SKELETON;
+  try {
+    await fetchData();
+    dataState = 'ready';
+    renderTags(); render(false);
+  } catch (e) {
+    console.error(e);
+    dataState = 'error';
+    showLoadError();
+  }
+}
+window.retryLoad = loadData;
 
 async function loadFavorites() {
   if (!currentUser) return;
@@ -235,25 +342,29 @@ async function loadFavorites() {
 
 async function toggleFavorite(itemId) {
   if (!currentUser) { showToast('請先登入才能收藏 🔒'); return; }
-  if (userFavorites.has(itemId)) {
-    await deleteDoc(doc(db, 'users', currentUser.uid, 'favorites', itemId));
-    userFavorites.delete(itemId); showToast('已移除收藏');
-  } else {
-    await setDoc(doc(db, 'users', currentUser.uid, 'favorites', itemId), { savedAt: Date.now() });
-    userFavorites.add(itemId); showToast('已加入收藏 ❤️');
+  const ref = doc(db, 'users', currentUser.uid, 'favorites', itemId);
+  try {
+    if (userFavorites.has(itemId)) {
+      await deleteDoc(ref);
+      userFavorites.delete(itemId); showToast('已移除收藏');
+    } else {
+      await setDoc(ref, { savedAt: Date.now() });
+      userFavorites.add(itemId); showToast('已加入收藏 ❤️');
+    }
+  } catch (e) {
+    showToast('收藏失敗，請稍後再試'); return;
   }
   render(false);
 }
 window.toggleFavorite = toggleFavorite;
 
 // ── Tabs ──
+function highlightTab() {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === currentTab));
+}
 function switchTab(tab) {
   currentTab = tab;
-  sessionStorage.setItem('tpg_tab', tab);
-  currentPage = 1;
-  sessionStorage.setItem('tpg_page', 1);
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  renderTags(); render(false);
+  highlightTab(); renderTags(); render();
 }
 window.switchTab = switchTab;
 document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
@@ -286,8 +397,8 @@ const TYPE_ICON = { restaurant:'🍽', park:'🌳', attraction:'🎡' };
 
 function filterItems(items) {
   return items
-    .filter(i => !selectedCity || (i.address||'').includes(selectedCity))
-    .filter(i => !selectedDistrict || (i.address||'').includes(selectedDistrict));
+    .filter(i => !selectedCity || i.city === selectedCity)
+    .filter(i => !selectedDistrict || i.district === selectedDistrict);
 }
 
 function applyTags(items, tab) {
@@ -309,17 +420,9 @@ function getColumnCount() {
 }
 
 function render(resetPage = true) {
-  if (resetPage) {
-    if (isFirstRender) {
-      isFirstRender = false;
-    } else {
-      currentPage = 1;
-      sessionStorage.setItem('tpg_page', 1);
-    }
-  } else {
-    isFirstRender = false;
-  }
-  
+  if (dataState !== 'ready') return; // 載入中或失敗的畫面由 loadData 負責
+  if (resetPage) currentPage = 1;
+
   let items = [];
   if (currentTab === 'favorites') {
     items = [...allData.restaurant, ...allData.park, ...allData.attraction].filter(i => userFavorites.has(i.id));
@@ -328,19 +431,23 @@ function render(resetPage = true) {
   } else {
     items = applyTags(filterItems(allData[currentTab]), currentTab);
   }
+  items = items.filter(i => matchesSearch(i, searchText));
+  document.getElementById('share-btn').style.display = currentTab === 'favorites' ? 'none' : '';
   document.getElementById('result-count').textContent = `共 ${items.length} 個結果`;
   const container = document.getElementById('cards');
   const pager = document.getElementById('pagination');
   if (!items.length) {
     container.innerHTML = `<div class="empty"><div class="empty-icon">🔍</div>${
-      currentTab === 'favorites' ? '還沒有收藏，去逛逛吧！' : '沒有符合條件的結果'
+      currentTab === 'favorites' && !userFavorites.size ? '還沒有收藏，去逛逛吧！' : '沒有符合條件的結果'
     }</div>`;
     pager.innerHTML = '';
+    saveState();
     return;
   }
   const perPage = getColumnCount() * 4;
   const totalPages = Math.max(1, Math.ceil(items.length / perPage));
   if (currentPage > totalPages) currentPage = totalPages;
+  saveState();
   const pageItems = items.slice((currentPage - 1) * perPage, currentPage * perPage);
 
   const showBadge = currentTab === 'all' || currentTab === 'favorites';
@@ -348,25 +455,26 @@ function render(resetPage = true) {
     const dateLabel = item.updatedAt
       ? '更新 ' + formatDate(item.updatedAt)
       : item.createdAt ? '建立 ' + formatDate(item.createdAt) : '';
+    const mapsUrl = safeUrl(item.mapsUrl);
     return `
     <div class="card">
       <div class="card-body">
         <div class="card-top-row">
           <div class="card-icon card-icon-${item.type}">${TYPE_ICON[item.type] || '📍'}</div>
           <div class="card-top-actions">
-            ${isAdmin ? `<button class="admin-edit-btn" onclick="startAEdit('${item.type}','${item.id}')" title="編輯">✏️</button>` : ''}
+            ${isAdmin ? `<button class="admin-edit-btn" data-type="${item.type}" data-id="${escapeHtml(item.id)}" onclick="startAEdit(this.dataset.type, this.dataset.id)" title="編輯">✏️</button>` : ''}
             <button class="fav-btn ${userFavorites.has(item.id) ? 'active' : ''}"
-              onclick="toggleFavorite('${item.id}')">${userFavorites.has(item.id) ? '❤️' : '🤍'}</button>
+              data-id="${escapeHtml(item.id)}" onclick="toggleFavorite(this.dataset.id)" aria-label="收藏">${userFavorites.has(item.id) ? '❤️' : '🤍'}</button>
           </div>
         </div>
         <div class="card-name-row">
-          <div class="card-name">${item.name}</div>
+          <div class="card-name">${escapeHtml(item.name)}</div>
           ${showBadge ? `<span class="card-type-badge">${TYPE_LABEL[item.type]||''}</span>` : ''}
         </div>
-        <div class="card-addr">📍 ${item.address || ''}</div>
-        <div class="card-tags">${(item.tags||[]).map(t=>`<span class="card-tag">${t}</span>`).join('')}</div>
+        <div class="card-addr">📍 ${escapeHtml(item.address)}</div>
+        <div class="card-tags">${(item.tags||[]).map(t=>`<span class="card-tag">${escapeHtml(t)}</span>`).join('')}</div>
         <div class="card-footer">
-          ${item.mapsUrl ? `<a class="card-go" href="${item.mapsUrl}" target="_blank" rel="noopener">🗺 我要去這邊玩！</a>` : ''}
+          ${mapsUrl ? `<a class="card-go" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">🗺 我要去這邊玩！</a>` : ''}
           ${dateLabel ? `<div class="card-date">${dateLabel}</div>` : ''}
         </div>
       </div>
@@ -387,9 +495,8 @@ function renderPagination(totalPages) {
 }
 
 window.goPage = (p) => { 
-  currentPage = p; 
-  sessionStorage.setItem('tpg_page', p);
-  render(false); 
+  currentPage = p;
+  render(false);
   window.scrollTo({ top: document.querySelector('main').offsetTop, behavior: 'smooth' }); 
 };
 
@@ -409,14 +516,9 @@ window.startAEdit = (type, id) => {
 
   document.getElementById('am-city').innerHTML = cityOptions();
   document.getElementById('am-name').value = item.name || '';
-  const addr = item.address || '';
-  const city = Object.keys(CITIES).find(c => addr.includes(c)) || '';
-  document.getElementById('am-city').value = city;
-  document.getElementById('am-district').innerHTML = districtOptions(city);
-  if (city) {
-    const district = CITIES[city]?.find(d => addr.includes(d)) || '';
-    document.getElementById('am-district').value = district;
-  }
+  document.getElementById('am-city').value = item.city;
+  document.getElementById('am-district').innerHTML = districtOptions(item.city);
+  document.getElementById('am-district').value = item.district;
   document.getElementById('am-image').value = item.image || '';
   document.getElementById('am-maps').value = item.mapsUrl || '';
   aEditSelectedTags = new Set(item.tags || []);
@@ -449,8 +551,9 @@ window.addNewTagAModal = async () => {
   if (!name) return;
   if (!allTags[aEditType]) allTags[aEditType] = [];
   if (allTags[aEditType].includes(name)) { showToast('標籤已存在'); return; }
-  const ref = doc(collection(db, TAG_COLS[aEditType]));
-  await setDoc(ref, { name });
+  try {
+    await addDoc(collection(db, TAG_COLS[aEditType]), { name });
+  } catch (e) { showToast('標籤新增失敗：' + e.message); return; }
   allTags[aEditType].push(name);
   allTags[aEditType].sort();
   allTags.all = [...new Set([...allTags.restaurant, ...allTags.park, ...allTags.attraction])].sort();
@@ -473,7 +576,8 @@ window.saveAEditModal = async () => {
   if (!name) { showToast('請填寫名稱'); return; }
   const city = document.getElementById('am-city').value;
   const district = document.getElementById('am-district').value;
-  const address = [city, district].filter(Boolean).join('') || '';
+  const original = allData[aEditType].find(i => i.id === aEditId)?.address || '';
+  const address = buildAddress(original, city, district);
 
   const btn = document.getElementById('am-submit-btn');
   btn.disabled = true; btn.textContent = '儲存中...';
@@ -526,17 +630,22 @@ window.submitFeedback = async () => {
 
   const btn = document.getElementById('fb-submit');
   btn.disabled = true;
-  await addDoc(collection(db, 'feedbacks'), {
-    type, content,
-    status: 'pending',
-    userName: currentUser ? currentUser.displayName : '訪客',
-    userEmail: currentUser ? currentUser.email : '',
-    createdAt: serverTimestamp()
-  });
-  localStorage.setItem('fb_last_sent', Date.now().toString());
-  btn.disabled = false;
-  closeFeedback();
-  showToast('感謝你的回饋！✅');
+  try {
+    await addDoc(collection(db, 'feedbacks'), {
+      type, content,
+      status: 'pending',
+      userName: currentUser ? currentUser.displayName : '訪客',
+      userEmail: currentUser ? currentUser.email : '',
+      createdAt: serverTimestamp()
+    });
+    localStorage.setItem('fb_last_sent', Date.now().toString());
+    closeFeedback();
+    showToast('感謝你的回饋！✅');
+  } catch (e) {
+    showToast('送出失敗，請稍後再試'); // 保留已輸入的內容
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 document.getElementById('fb-modal').addEventListener('click', e => {
@@ -544,12 +653,16 @@ document.getElementById('fb-modal').addEventListener('click', e => {
 });
 
 // ── Toast ──
+let toastTimer;
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg; el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
 }
 
+restoreState();
+highlightTab(); renderTags();
 loadData();
 </script>
 </body>
