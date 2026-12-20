@@ -26,6 +26,81 @@
     /* .aedit-card 外觀定義在 style.css */
     .aedit-close-row { display:flex; gap:8px; margin-top:1rem; }
     .aedit-close-row .submit-btn, .aedit-close-row .cancel-btn { flex:1; margin-top:0; }
+    /* ── 卡片詳細彈窗（左資訊／右留言）── */
+    .card { cursor:pointer; }
+    .detail-overlay {
+      display:none; position:fixed; inset:0; background:rgba(61,48,39,.35);
+      z-index:900; align-items:center; justify-content:center; padding:1rem;
+    }
+    .detail-overlay.show { display:flex; }
+    .detail-card {
+      position:relative; background:var(--card); border-radius:16px;
+      width:100%; max-width:860px; height:min(80vh, 600px);
+      display:grid; grid-template-columns:1fr 1.2fr; overflow:hidden;
+      box-shadow:0 10px 40px rgba(0,0,0,.25); animation:dt-pop .18s ease-out;
+    }
+    @keyframes dt-pop { from { transform:scale(.96); opacity:0; } to { transform:scale(1); opacity:1; } }
+    .detail-close {
+      position:absolute; top:10px; right:12px; z-index:2; width:32px; height:32px;
+      border-radius:50%; border:1px solid var(--border); background:var(--card);
+      font-size:16px; cursor:pointer; color:var(--muted);
+    }
+    .detail-close:hover { background:var(--tag); }
+    .detail-info {
+      padding:1.5rem; border-right:1px solid var(--border); overflow-y:auto;
+      display:flex; flex-direction:column; gap:8px;
+    }
+    .detail-info .card-icon { width:52px; height:52px; font-size:26px; border-radius:14px; }
+    .detail-top { display:flex; align-items:center; justify-content:space-between; padding-right:36px; }
+    .detail-name { font-size:20px; font-weight:600; line-height:1.4; word-break:break-word; margin-top:6px; }
+    .detail-addr { font-size:13px; color:var(--muted); }
+    .detail-date { font-size:11px; color:var(--muted); }
+    .detail-go {
+      margin-top:auto; display:block; text-align:center; padding:10px; border-radius:10px;
+      background:var(--accent); color:#FDF8F0; text-decoration:none; font-weight:600; font-size:14px;
+    }
+    .detail-go:hover { opacity:.9; }
+    .detail-comments { display:flex; flex-direction:column; min-height:0; }
+    .cm-header { padding:1.25rem 1.25rem .75rem; font-weight:600; font-size:15px; border-bottom:1px solid var(--border); }
+    .cm-list { flex:1; overflow-y:auto; padding:.75rem 1.25rem; display:flex; flex-direction:column; gap:14px; }
+    .cm-item { display:flex; gap:10px; }
+    .cm-avatar { width:30px; height:30px; border-radius:50%; flex-shrink:0; background:var(--tag); object-fit:cover; }
+    .cm-body { flex:1; min-width:0; }
+    .cm-meta { display:flex; align-items:center; gap:6px; font-size:12px; }
+    .cm-name { font-weight:600; }
+    .cm-date { color:var(--muted); font-size:11px; }
+    .cm-del { margin-left:auto; background:none; border:none; color:var(--muted); font-size:11px; cursor:pointer; }
+    .cm-del:hover { color:#c0392b; }
+    .cm-text { font-size:13px; line-height:1.6; margin-top:2px; white-space:pre-wrap; word-break:break-word; }
+    .cm-empty { text-align:center; color:var(--muted); font-size:13px; padding:2rem 0; }
+    .cm-form { border-top:1px solid var(--border); padding:.75rem 1.25rem 1rem; }
+    .cm-form textarea { min-height:64px; resize:none; }
+    .cm-form-row { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
+    .cm-count { font-size:11px; color:var(--muted); }
+    .cm-submit {
+      padding:7px 18px; border-radius:20px; border:none; background:var(--accent);
+      color:#FDF8F0; font-size:13px; font-weight:600; cursor:pointer;
+    }
+    .cm-submit:disabled { opacity:.5; cursor:not-allowed; }
+    .cm-login { text-align:center; font-size:13px; color:var(--muted); }
+    .cm-login .auth-btn { display:inline-flex; margin-top:6px; }
+
+    /* 手機：改上下排列、從底部滑出 */
+    @media (max-width:680px) {
+      .detail-overlay { align-items:flex-end; padding:0; }
+      .detail-card {
+        grid-template-columns:1fr; grid-template-rows:auto 1fr;
+        height:90vh; border-radius:16px 16px 0 0;
+      }
+      .detail-info { border-right:none; border-bottom:1px solid var(--border); max-height:40vh; }
+    }
+    .aedit-del-btn {
+      margin-top:10px; width:100%; padding:9px; border-radius:12px;
+      border:2px solid var(--red); background:transparent; color:var(--red);
+      font-size:14px; font-weight:700; cursor:pointer; font-family:var(--font);
+    }
+    .aedit-del-btn:hover { background:var(--pink-soft); }
+    .aedit-del-btn:disabled { opacity:.5; cursor:not-allowed; }
   </style>
 </head>
 <body>
@@ -48,13 +123,14 @@
     <button class="tab" data-tab="park">🌳 公園</button>
     <button class="tab" data-tab="attraction">🎡 親子景點</button>
     <button class="tab" data-tab="favorites" id="fav-tab" style="display:none">❤️ 我的收藏</button>
+    <a class="tab tab-link" href="map.html">📍 從地圖看</a>
   </div>
 
   <div class="search-row">
     <input type="search" id="search-input" placeholder="🔍 搜尋名稱、地區或標籤" aria-label="搜尋地點" autocomplete="off" />
     <div class="location-bar" id="location-bar">
       <select id="city-select" aria-label="縣市"><option value="">所有縣市</option></select>
-      <select id="district-select" aria-label="區" style="display:none"><option value="">所有區</option></select>
+      <select id="district-select" aria-label="區" disabled title="請先選擇縣市"><option value="">請先選擇縣市</option></select>
     </div>
   </div>
 
@@ -93,6 +169,19 @@
   </div>
 </div>
 
+<!-- 卡片詳細彈窗 -->
+<div class="detail-overlay" id="detail-overlay">
+  <div class="detail-card">
+    <button class="detail-close" onclick="closeDetail()" title="關閉">✕</button>
+    <div class="detail-info" id="dt-info"></div>
+    <div class="detail-comments">
+      <div class="cm-header" id="dt-cm-header">💬 留言</div>
+      <div class="cm-list" id="dt-comment-list"></div>
+      <div class="cm-form" id="dt-comment-form"></div>
+    </div>
+  </div>
+</div>
+
 <div class="aedit-overlay" id="aedit-overlay">
   <div class="aedit-card">
     <h3 id="am-title">編輯資料</h3>
@@ -123,6 +212,7 @@
       <button class="cancel-btn" onclick="closeAEditModal()">取消</button>
       <button class="submit-btn" id="am-submit-btn" onclick="saveAEditModal()">儲存</button>
     </div>
+    <button class="aedit-del-btn" id="am-del-btn" onclick="deleteAEditItem()">🗑 刪除此地點</button>
   </div>
 </div>
 
@@ -143,7 +233,8 @@ function showLoadError() {
 </script>
 <script type="module" onerror="showLoadError()">
 import { auth, db, ADMIN_UID, COLS, TAG_COLS, login, signOut, onAuthStateChanged,
-  collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc, serverTimestamp } from './firebase.js';
+  collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc, serverTimestamp,
+  query, orderBy, limit } from './firebase.js';
 import { CITIES } from './location-data.js';
 import { escapeHtml, safeUrl, parseAddress, buildAddress, matchesSearch } from './utils.js';
 
@@ -156,7 +247,8 @@ let searchText = '';
 let dataState = 'loading'; // 'loading' | 'ready' | 'error'
 
 let activeFilters = { all:new Set(), restaurant:new Set(), park:new Set(), attraction:new Set() };
-let selectedCity = '', selectedDistrict = '';
+const DEFAULT_CITY = '臺南市';
+let selectedCity = DEFAULT_CITY, selectedDistrict = '';
 let allData = { restaurant:[], park:[], attraction:[] };
 let allTags = { all:[], restaurant:[], park:[], attraction:[] };
 let currentUser = null;
@@ -168,6 +260,12 @@ let aEditId = null;
 let aEditType = null;
 let aEditSelectedTags = new Set();
 
+// ── 詳細彈窗／留言 狀態 ──
+let detailItem = null;
+let detailComments = [];
+const CM_MAX_LEN = 300;
+const CM_COOLDOWN_MS = 30 * 1000; // 同一裝置 30 秒內只能留一次
+
 // ── 縣市選單 ──
 const citySelect = document.getElementById('city-select');
 const districtSelect = document.getElementById('district-select');
@@ -175,15 +273,13 @@ Object.keys(CITIES).forEach(c => citySelect.innerHTML += `<option>${c}</option>`
 
 function setLocation(city, district = '') {
   selectedCity = citySelect.value = city;
-  districtSelect.innerHTML = '<option value="">所有區</option>';
   selectedDistrict = district;
-  if (selectedCity) {
-    CITIES[selectedCity].forEach(d => districtSelect.innerHTML += `<option>${d}</option>`);
-    districtSelect.style.display = '';
-    districtSelect.value = district;
-  } else {
-    districtSelect.style.display = 'none';
-  }
+  districtSelect.disabled = !city;
+  districtSelect.title = city ? '' : '請先選擇縣市';
+  districtSelect.innerHTML = city
+    ? '<option value="">所有區</option>' + CITIES[city].map(d => `<option>${d}</option>`).join('')
+    : '<option value="">請先選擇縣市</option>';
+  districtSelect.value = district;
 }
 
 citySelect.addEventListener('change', () => { setLocation(citySelect.value); render(); });
@@ -211,7 +307,8 @@ function buildQuery() {
   if (currentTab !== 'all') params.set('tab', currentTab);
   if (searchText) params.set('q', searchText);
   if (currentTab !== 'favorites') {
-    if (selectedCity) params.set('city', selectedCity);
+    // 預設縣市不寫進網址；「所有縣市」以 city=all 表示
+    if (selectedCity !== DEFAULT_CITY) params.set('city', selectedCity || 'all');
     if (selectedDistrict) params.set('district', selectedDistrict);
     activeFilters[currentTab].forEach(t => params.append('tag', t));
   }
@@ -225,8 +322,12 @@ function restoreState() {
   const tab = fromUrl ? params.get('tab') : sessionStorage.getItem('tpg_tab');
   currentTab = TABS.includes(tab) ? tab : 'all';
   searchText = searchInput.value = (params.get('q') || '').trim();
-  const { city, district } = parseAddress((params.get('city') || '') + (params.get('district') || ''));
-  setLocation(city, district);
+  if (params.get('city') === 'all') {
+    setLocation('');
+  } else {
+    const { city, district } = parseAddress((params.get('city') || DEFAULT_CITY) + (params.get('district') || ''));
+    setLocation(city || DEFAULT_CITY, district);
+  }
   // 標籤是否存在要等資料載入後才能確認（見 loadData）
   if (currentTab !== 'favorites') activeFilters[currentTab] = new Set(params.getAll('tag'));
   // 只有篩選條件相同時才還原頁碼
@@ -258,9 +359,7 @@ document.getElementById('share-btn').addEventListener('click', async () => {
 });
 
 // ── Auth ──
-window.loginGoogle = async () => {
-  try { await login(); } catch (e) { showToast('登入失敗，請稍後再試'); }
-};
+window.loginGoogle = login;
 window.doLogout = async () => {
   try { await signOut(auth); } catch (e) { showToast('登出失敗，請稍後再試'); }
 };
@@ -274,6 +373,8 @@ onAuthStateChanged(auth, async user => {
     area.innerHTML = `<div class="user-info">
       ${safeUrl(user.photoURL) ? `<img class="avatar" src="${escapeHtml(safeUrl(user.photoURL))}" alt="" />` : ''}
       <span class="user-name">${escapeHtml(user.displayName || '使用者')}</span>
+      ${isAdmin ? `<a class="auth-btn" href="admin.html">🛠 後台</a>
+      <a class="auth-btn" href="import.html">📥 匯入 CSV</a>` : ''}
       <button class="auth-btn logout" onclick="doLogout()">登出</button>
     </div>`;
     favTab.style.display = '';
@@ -288,6 +389,8 @@ onAuthStateChanged(auth, async user => {
     if (currentTab === 'favorites') switchTab('all');
   }
   render(false);
+  // 彈窗開著時登入／登出，同步更新留言區
+  if (detailItem) { renderDetailInfo(); renderCommentForm(); renderComments(); }
 });
 
 // ── Data ──
@@ -355,6 +458,7 @@ async function toggleFavorite(itemId) {
     showToast('收藏失敗，請稍後再試'); return;
   }
   render(false);
+  if (detailItem) renderDetailInfo();
 }
 window.toggleFavorite = toggleFavorite;
 
@@ -367,7 +471,7 @@ function switchTab(tab) {
   highlightTab(); renderTags(); render();
 }
 window.switchTab = switchTab;
-document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+document.querySelectorAll('.tab[data-tab]').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
 // ── Tags ──
 function renderTags() {
@@ -410,6 +514,12 @@ function formatDate(ts) {
   if (!ts) return '';
   const d = ts.toDate ? ts.toDate() : new Date(ts);
   return d.toLocaleDateString('zh-TW', { month:'2-digit', day:'2-digit' });
+}
+
+function formatDateTime(ts) {
+  if (!ts) return '剛剛';
+  const d = ts.toDate ? ts.toDate() : new Date(ts);
+  return d.toLocaleString('zh-TW', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false });
 }
 
 // 依目前畫面實際欄數計算每頁筆數（四排）
@@ -457,14 +567,14 @@ function render(resetPage = true) {
       : item.createdAt ? '建立 ' + formatDate(item.createdAt) : '';
     const mapsUrl = safeUrl(item.mapsUrl);
     return `
-    <div class="card">
+    <div class="card" data-type="${item.type}" data-id="${escapeHtml(item.id)}" onclick="openDetail(this.dataset.type, this.dataset.id)">
       <div class="card-body">
         <div class="card-top-row">
           <div class="card-icon card-icon-${item.type}">${TYPE_ICON[item.type] || '📍'}</div>
           <div class="card-top-actions">
-            ${isAdmin ? `<button class="admin-edit-btn" data-type="${item.type}" data-id="${escapeHtml(item.id)}" onclick="startAEdit(this.dataset.type, this.dataset.id)" title="編輯">✏️</button>` : ''}
+            ${isAdmin ? `<button class="admin-edit-btn" data-type="${item.type}" data-id="${escapeHtml(item.id)}" onclick="event.stopPropagation();startAEdit(this.dataset.type, this.dataset.id)" title="編輯">✏️</button>` : ''}
             <button class="fav-btn ${userFavorites.has(item.id) ? 'active' : ''}"
-              data-id="${escapeHtml(item.id)}" onclick="toggleFavorite(this.dataset.id)" aria-label="收藏">${userFavorites.has(item.id) ? '❤️' : '🤍'}</button>
+              data-id="${escapeHtml(item.id)}" onclick="event.stopPropagation();toggleFavorite(this.dataset.id)" aria-label="收藏">${userFavorites.has(item.id) ? '❤️' : '🤍'}</button>
           </div>
         </div>
         <div class="card-name-row">
@@ -474,7 +584,7 @@ function render(resetPage = true) {
         <div class="card-addr">📍 ${escapeHtml(item.address)}</div>
         <div class="card-tags">${(item.tags||[]).map(t=>`<span class="card-tag">${escapeHtml(t)}</span>`).join('')}</div>
         <div class="card-footer">
-          ${mapsUrl ? `<a class="card-go" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">🗺 我要去這邊玩！</a>` : ''}
+          ${mapsUrl ? `<a class="card-go" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🗺 我要去這邊玩！</a>` : ''}
           ${dateLabel ? `<div class="card-date">${dateLabel}</div>` : ''}
         </div>
       </div>
@@ -504,6 +614,173 @@ let resizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => render(false), 200);
+});
+
+// ── 詳細彈窗 + 留言 ──────────────────────────────
+window.openDetail = async (type, id) => {
+  const item = allData[type]?.find(i => i.id === id);
+  if (!item) return;
+  detailItem = item;
+  detailComments = [];
+  renderDetailInfo();
+  renderCommentForm();
+  document.getElementById('detail-overlay').classList.add('show');
+  document.body.style.overflow = 'hidden';
+  await loadComments();
+};
+
+window.closeDetail = () => {
+  detailItem = null;
+  detailComments = [];
+  document.getElementById('detail-overlay').classList.remove('show');
+  document.body.style.overflow = '';
+};
+
+function renderDetailInfo() {
+  const item = detailItem; if (!item) return;
+  const fav = userFavorites.has(item.id);
+  const mapsUrl = safeUrl(item.mapsUrl);
+  const dateLabel = item.updatedAt
+    ? '更新於 ' + formatDateTime(item.updatedAt)
+    : item.createdAt ? '建立於 ' + formatDateTime(item.createdAt) : '';
+  document.getElementById('dt-info').innerHTML = `
+    <div class="detail-top">
+      <div class="card-icon card-icon-${item.type}">${TYPE_ICON[item.type] || '📍'}</div>
+      <div class="card-top-actions">
+        ${isAdmin ? `<button class="admin-edit-btn" data-type="${item.type}" data-id="${escapeHtml(item.id)}" onclick="startAEdit(this.dataset.type, this.dataset.id)" title="編輯">✏️</button>` : ''}
+        <button class="fav-btn ${fav ? 'active' : ''}" style="font-size:20px"
+          data-id="${escapeHtml(item.id)}" onclick="toggleFavorite(this.dataset.id)" aria-label="收藏">${fav ? '❤️' : '🤍'}</button>
+      </div>
+    </div>
+    <div class="card-name-row">
+      <div class="detail-name">${escapeHtml(item.name)}</div>
+      <span class="card-type-badge">${TYPE_LABEL[item.type] || ''}</span>
+    </div>
+    <div class="detail-addr">📍 ${escapeHtml(item.address) || '（未填地址）'}</div>
+    <div class="card-tags">${(item.tags||[]).map(t => `<span class="card-tag">${escapeHtml(t)}</span>`).join('')}</div>
+    ${dateLabel ? `<div class="detail-date">${dateLabel}</div>` : ''}
+    ${mapsUrl ? `<a class="detail-go" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">🗺 我要去這邊玩！</a>` : ''}
+  `;
+}
+
+async function loadComments() {
+  const item = detailItem; if (!item) return;
+  const list = document.getElementById('dt-comment-list');
+  list.innerHTML = '<div class="cm-empty">載入中...</div>';
+  try {
+    const q = query(
+      collection(db, COLS[item.type], item.id, 'comments'),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    if (detailItem?.id !== item.id) return; // 讀取期間已切換到別張卡片
+    detailComments = snap.docs.map(d => ({ ...d.data(), id:d.id }));
+    renderComments();
+  } catch (e) {
+    if (detailItem?.id === item.id) list.innerHTML = '<div class="cm-empty">留言載入失敗</div>';
+  }
+}
+
+function renderComments() {
+  const list = document.getElementById('dt-comment-list');
+  document.getElementById('dt-cm-header').textContent = `💬 留言（${detailComments.length}）`;
+  if (!detailComments.length) {
+    list.innerHTML = '<div class="cm-empty">還沒有人留言，來當第一個吧！</div>';
+    return;
+  }
+  list.innerHTML = detailComments.map(c => {
+    const canDel = currentUser && (currentUser.uid === c.uid || isAdmin);
+    const avatar = c.photoURL
+      ? `<img class="cm-avatar" src="${escapeHtml(c.photoURL)}" referrerpolicy="no-referrer" />`
+      : `<div class="cm-avatar"></div>`;
+    return `
+    <div class="cm-item">
+      ${avatar}
+      <div class="cm-body">
+        <div class="cm-meta">
+          <span class="cm-name">${escapeHtml(c.userName || '使用者')}</span>
+          <span class="cm-date">${formatDateTime(c.createdAt)}</span>
+          ${canDel ? `<button class="cm-del" data-id="${escapeHtml(c.id)}" onclick="deleteComment(this.dataset.id)">刪除</button>` : ''}
+        </div>
+        <div class="cm-text">${escapeHtml(c.text)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderCommentForm() {
+  const form = document.getElementById('dt-comment-form');
+  if (!currentUser) {
+    form.innerHTML = `<div class="cm-login">登入後即可留言
+      <br><button class="auth-btn" onclick="loginGoogle()">
+        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="16" /> Google 登入
+      </button></div>`;
+    return;
+  }
+  form.innerHTML = `
+    <textarea id="cm-input" maxlength="${CM_MAX_LEN}" placeholder="分享你帶孩子去的心得…"></textarea>
+    <div class="cm-form-row">
+      <span class="cm-count" id="cm-count">0 / ${CM_MAX_LEN}</span>
+      <button class="cm-submit" id="cm-submit" onclick="submitComment()">送出</button>
+    </div>`;
+  const input = document.getElementById('cm-input');
+  input.addEventListener('input', () => {
+    document.getElementById('cm-count').textContent = `${input.value.length} / ${CM_MAX_LEN}`;
+  });
+}
+
+window.submitComment = async () => {
+  if (!currentUser || !detailItem) return;
+  const input = document.getElementById('cm-input');
+  const text = input.value.trim();
+  if (!text) { showToast('請輸入留言內容'); return; }
+  if (text.length > CM_MAX_LEN) { showToast(`留言最多 ${CM_MAX_LEN} 字`); return; }
+
+  const last = parseInt(localStorage.getItem('cm_last_sent') || '0');
+  const remain = CM_COOLDOWN_MS - (Date.now() - last);
+  if (remain > 0) { showToast(`請 ${Math.ceil(remain / 1000)} 秒後再留言`); return; }
+
+  const btn = document.getElementById('cm-submit');
+  btn.disabled = true; btn.textContent = '送出中...';
+  try {
+    await addDoc(collection(db, COLS[detailItem.type], detailItem.id, 'comments'), {
+      uid: currentUser.uid,
+      userName: currentUser.displayName || '使用者',
+      photoURL: currentUser.photoURL || '',
+      text,
+      createdAt: serverTimestamp(),
+    });
+    localStorage.setItem('cm_last_sent', Date.now().toString());
+    input.value = '';
+    document.getElementById('cm-count').textContent = `0 / ${CM_MAX_LEN}`;
+    showToast('留言成功 ✅');
+    await loadComments();
+  } catch (e) {
+    showToast('留言失敗：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '送出';
+  }
+};
+
+window.deleteComment = async (cid) => {
+  if (!detailItem || !confirm('確定刪除這則留言？')) return;
+  try {
+    await deleteDoc(doc(db, COLS[detailItem.type], detailItem.id, 'comments', cid));
+    showToast('已刪除留言');
+    await loadComments();
+  } catch (e) {
+    showToast('刪除失敗：' + e.message);
+  }
+};
+
+document.getElementById('detail-overlay').addEventListener('click', e => {
+  if (e.target === e.currentTarget) window.closeDetail();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('aedit-overlay').classList.contains('show')) window.closeAEditModal();
+  else if (detailItem) window.closeDetail();
 });
 
 // ── 卡片編輯彈窗（僅管理員；真正權限仍需 Firestore Rules 把關）──
@@ -591,14 +868,45 @@ window.saveAEditModal = async () => {
   };
 
   try {
+    const editedId = aEditId, editedType = aEditType;
     await updateDoc(doc(db, COLS[aEditType], aEditId), data);
     showToast('已儲存 ✅');
     window.closeAEditModal();
     await loadData();
+    // 若詳細彈窗開著的是同一筆，刷新左側資訊
+    if (detailItem?.id === editedId) {
+      detailItem = allData[editedType].find(i => i.id === editedId) || detailItem;
+      renderDetailInfo();
+    }
   } catch (e) {
     showToast('儲存失敗：' + e.message);
   } finally {
     btn.disabled = false; btn.textContent = '儲存';
+  }
+};
+
+window.deleteAEditItem = async () => {
+  if (!isAdmin) { showToast('權限不足'); return; }
+  if (!aEditId || !aEditType) return;
+  const item = allData[aEditType]?.find(i => i.id === aEditId);
+  if (!confirm(`確定刪除「${item?.name || '此地點'}」？此動作無法復原，留言也會一併刪除。`)) return;
+
+  const btn = document.getElementById('am-del-btn');
+  btn.disabled = true; btn.textContent = '刪除中...';
+  const delId = aEditId, delType = aEditType;
+  try {
+    // Firestore 不會自動刪子集合，先清掉留言
+    const cSnap = await getDocs(collection(db, COLS[delType], delId, 'comments'));
+    await Promise.all(cSnap.docs.map(d => deleteDoc(d.ref)));
+    await deleteDoc(doc(db, COLS[delType], delId));
+    showToast('已刪除');
+    window.closeAEditModal();
+    if (detailItem?.id === delId) window.closeDetail();
+    await loadData();
+  } catch (e) {
+    showToast('刪除失敗：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '🗑 刪除此地點';
   }
 };
 
